@@ -444,7 +444,9 @@
   function applyFilter() {
     var f = STATE.filter, q = f.q.trim().toLowerCase();
     STATE.view = STATE.all.filter(function (c) {
-      if ((VIEW === 'invoice' || VIEW === 'contract') && isDormant(c)) return false; // 휴면(미거래)은 계산서·계약 화면에서 제외
+      // 휴면(미거래)은 계산서·계약 화면에서 평소엔 숨긴다.
+      // 다만 "검색 중"에는 보여준다 — 찾는 업체가 휴면이라 안 나오면 없는 줄 알게 되므로.
+      if ((VIEW === 'invoice' || VIEW === 'contract') && isDormant(c) && !q) return false;
       if (f.dormant === 'only' && !isDormant(c)) return false;
       if (f.dormant === 'exclude' && isDormant(c)) return false;
       if (f.gubun && c.업체구분 !== f.gubun) return false;
@@ -508,7 +510,11 @@
   var CON_CHIP = { 확인필요: 'warn', 발송대기: 'g-자점', 완료: 'status-활성', 진행중: 'g-자점', 미진행: 'g-판매점', 만료: 'status-보류', 제외: 'm-X', 정보없음: 'i-기타' };
 
   function nameCell(c) {
-    return '<td class="name-cell">' + esc(c.업체명) +
+    // 계산서·계약 탭에는 상태 칸이 없다. 검색으로 끌려 나온 휴면 업체를
+    // 거래중 업체와 구분할 수 있게 업체명 옆에 표시한다.
+    var 휴면표시 = (isDormant(c) && (VIEW === 'invoice' || VIEW === 'contract'))
+      ? ' <span class="chip status-휴면">휴면</span>' : '';
+    return '<td class="name-cell">' + esc(c.업체명) + 휴면표시 +
       (isNewCompany(c) ? ' <span class="chip new">NEW</span>' : '') +
       (c.인센티브 === 'Y' ? ' <span class="chip inc">인센</span>' : '') +
       '<span class="raw">' + esc(c.소속원문) + '</span></td>' +
