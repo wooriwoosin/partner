@@ -254,10 +254,59 @@
     showAuth('login');
     if (msg) $('#au_msg').textContent = msg;
   }
+  /* ---------- 네이버웍스 로그인 ---------- */
+
+  // 주소창에서 값 하나를 꺼내고 흔적을 지운다 (방문기록·공유에 남지 않게)
+  function 주소에서꺼내기(이름) {
+    var u = new URL(location.href);
+    var v = u.searchParams.get(이름);
+    if (v === null) return null;
+    u.searchParams.delete(이름);
+    history.replaceState(null, '', u.pathname + (u.searchParams.toString() ? '?' + u.searchParams : '') + u.hash);
+    return v;
+  }
+
+  function 세션저장(d, 아이디) {
+    TOKEN = d.token; USER = d.name || 아이디 || ''; ROLE = d.role || 'staff';
+    try {
+      localStorage.setItem('partner_token', TOKEN);
+      localStorage.setItem('partner_user', USER);
+      if (아이디) localStorage.setItem('partner_user_id', 아이디);
+      localStorage.setItem('partner_role', ROLE);
+    } catch (e) {}
+  }
+
+  // 네이버웍스에서 돌아왔을 때: 1회용 교환권을 진짜 토큰으로 바꾼다
+  function 네이버웍스복귀() {
+    var 오류 = 주소에서꺼내기('login_error');
+    var 티켓 = 주소에서꺼내기('ticket');
+    if (오류) { showAuth('login'); $('#au_msg').textContent = 오류; return true; }
+    if (!티켓) return false;
+
+    showAuth('login');
+    $('#au_msg').textContent = '로그인 중…';
+    authPost('exchangeTicket', { ticket: 티켓 }).then(function (d) {
+      if (!d || !d.ok) { $('#au_msg').textContent = (d && d.error) || '로그인에 실패했습니다'; return; }
+      세션저장(d, '');
+      enterApp();
+    }).catch(function (e) { $('#au_msg').textContent = '연결 실패: ' + e.message; });
+    return true;
+  }
+
+  // 서버에 네이버웍스가 설정돼 있을 때만 버튼을 보여준다
+  function 네이버웍스버튼() {
+    if (!LIVE) return;
+    authPost('authInfo', {}).then(function (d) {
+      if (d && d.ok && d.naverWorks) $('#nwBox').style.display = '';
+    }).catch(function () { /* 못 받으면 아이디 로그인만 쓴다 */ });
+  }
+
   function startAuthGate() {
     if (!LIVE) { enterApp(); return; }          // 데모 모드: 인증 없음
+    if (네이버웍스복귀()) { 네이버웍스버튼(); return; }   // 네이버웍스에서 돌아온 길
     if (TOKEN) { enterApp(); return; }           // 토큰 있으면 시도(무효면 load에서 처리)
     showAuth('login');                           // 항상 로그인 화면(초기 관리자는 서버가 자동 생성)
+    네이버웍스버튼();
   }
   function doAuth() {
     var id = $('#au_id').value.trim(), pw = $('#au_pw').value, name = $('#au_name').value.trim();
@@ -271,13 +320,7 @@
         if (/unknown action/i.test(em)) em = '서버(Apps Script) 배포가 최신 코드가 아니에요. 새 코드로 다시 배포해 주세요.';
         $('#au_msg').textContent = em; return;
       }
-      TOKEN = d.token; USER = d.name || id; ROLE = d.role || 'staff';
-      try {
-        localStorage.setItem('partner_token', TOKEN);
-        localStorage.setItem('partner_user', USER);
-        localStorage.setItem('partner_user_id', id);
-        localStorage.setItem('partner_role', ROLE);
-      } catch (e) {}
+      세션저장(d, id);
       enterApp();
     }).catch(function (e) { $('#au_submit').disabled = false; $('#au_msg').textContent = '연결 실패: ' + e.message; });
   }
@@ -1433,6 +1476,10 @@
 
     // 인증 이벤트
     $('#au_submit').addEventListener('click', doAuth);
+    $('#nwLogin').addEventListener('click', function () {
+      // 서버가 state 를 만들고 네이버웍스 일반 로그인 화면으로 보낸다
+      location.href = CFG.API_URL.replace(/\/+$/, '') + '/auth/start';
+    });
     $('#au_pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') doAuth(); });
     $('#au_id').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#au_pw').focus(); });
     $('#logoutBtn').addEventListener('click', function () { forceLogin(); });

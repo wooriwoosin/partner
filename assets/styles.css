@@ -192,3 +192,9 @@ thead th.sortable:hover { color: var(--accent); }
   .toggles { grid-template-columns: repeat(2, 1fr); }
   .grid2 { grid-template-columns: 1fr; }
 }
+
+/* 네이버웍스 로그인 (라이트모드 기준) */
+.btn.nw { background: #00c73c; color: #fff; border: 1px solid #00b336; font-weight: 700; padding: 11px 16px; }
+.btn.nw:hover { background: #00b336; }
+.auth-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 12px; color: #9aa4b2; font-size: 12px; }
+.auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: #e3e8ef; }
