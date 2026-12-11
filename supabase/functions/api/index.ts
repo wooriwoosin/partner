@@ -741,7 +741,8 @@ async function handler(req: Request): Promise<Response> {
 
   try {
     // 네이버웍스 로그인은 브라우저가 "주소로 직접 이동"하므로 경로로 받는다
-    const 경로 = new URL(req.url).pathname;
+    // 끝에 '/' 가 붙어 들어와도 같은 경로로 본다
+    const 경로 = new URL(req.url).pathname.replace(/\/+$/, '');
     if (req.method === 'GET' && 경로.endsWith('/auth/start'))    return await 로그인시작(req);
     if (req.method === 'GET' && 경로.endsWith('/auth/callback')) return await 로그인콜백(req);
 
