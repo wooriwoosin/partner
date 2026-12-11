@@ -629,7 +629,7 @@ async function 로그인콜백(code: string, state: string) {
   }
 
   // ③ 누구인지 확인
-  let sub = '', 이메일 = '', 이름 = '', 확인됨 = false;
+  let sub = '', 이메일 = '', 이름 = '', 인증플래그: unknown = undefined, 받은필드 = '';
   try {
     const r = await fetch(NW_USERINFO, {
       headers: { Authorization: 'Bearer ' + 토큰 },
@@ -637,17 +637,30 @@ async function 로그인콜백(code: string, state: string) {
     });
     if (!r.ok) throw new Error('userinfo ' + r.status);
     const u = await r.json();
+    받은필드 = Object.keys(u).sort().join(', ');   // 값이 아니라 "어떤 항목이 왔는지"만 기록한다
     sub = String(u.sub ?? '');
     이메일 = String(u.email ?? '').trim().toLowerCase();
     이름 = String(u.name ?? '').trim();
-    확인됨 = u.email_verified === true;
+    인증플래그 = u.email_verified;
   } catch {
     return 실패('네이버웍스 정보를 읽지 못했습니다.');
   }
   // 제공자 토큰은 여기서 버린다 (로그인 확인 용도로만 썼다)
 
-  if (!sub || !이메일 || !확인됨) {
-    await 로그인감사('로그인거부', 이메일 || '(이메일없음)', '이메일 미인증');
+  // 원인별로 따로 본다 — 예전엔 셋을 뭉쳐 "이메일 미인증"으로만 보여 원인을 못 찾았다
+  if (!sub) {
+    await 로그인감사('로그인거부', '(식별자없음)', 'UserInfo 항목: ' + 받은필드);
+    return 실패('네이버웍스 계정 식별자를 받지 못했습니다. 관리자에게 알려주세요.');
+  }
+  if (!이메일) {
+    await 로그인감사('로그인거부', '(이메일없음)', 'UserInfo 항목: ' + 받은필드);
+    return 실패('네이버웍스 계정에 이메일이 없습니다. scope 에 email 이 있는지 확인이 필요합니다.');
+  }
+  // email_verified 는 네이버웍스가 안 보낼 수 있다.
+  // 회사가 발급·관리하는 계정이고, 뒤에서 허용도메인·등록직원 검사를 또 하므로
+  // "없으면 통과", "명시적으로 false 면 거부" 로 둔다.
+  if (인증플래그 === false) {
+    await 로그인감사('로그인거부', 이메일, '이메일 미인증(email_verified=false)');
     return 실패('이메일 인증이 안 된 계정입니다.');
   }
 
@@ -680,7 +693,8 @@ async function 로그인콜백(code: string, state: string) {
       "로그인방식"   = '네이버웍스'
     where "아이디" = ${대상.아이디}
   `;
-  await 로그인감사('로그인', String(대상.이름 || 대상.아이디), '네이버웍스 · ' + 이메일);
+  await 로그인감사('로그인', String(대상.이름 || 대상.아이디),
+                 '네이버웍스 · ' + 이메일 + (인증플래그 === undefined ? ' (email_verified 미제공)' : ''));
 
   return {
     ok: true,
