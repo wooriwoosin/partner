@@ -307,20 +307,13 @@
     } catch (e) {}
   }
 
-  // 네이버웍스에서 돌아왔을 때: 1회용 교환권을 진짜 토큰으로 바꾼다
+  // 콜백 화면(callback.html)이 로그인을 끝내고 여기로 보낸다.
+  // 실패했을 때만 메시지를 들고 온다.
   function 네이버웍스복귀() {
     var 오류 = 주소에서꺼내기('login_error');
-    var 티켓 = 주소에서꺼내기('ticket');
-    if (오류) { showAuth('login'); $('#au_msg').textContent = 오류; return true; }
-    if (!티켓) return false;
-
+    if (!오류) return false;
     showAuth('login');
-    $('#au_msg').textContent = '로그인 중…';
-    authPost('exchangeTicket', { ticket: 티켓 }).then(function (d) {
-      if (!d || !d.ok) { $('#au_msg').textContent = (d && d.error) || '로그인에 실패했습니다'; return; }
-      세션저장(d, '');
-      enterApp();
-    }).catch(function (e) { $('#au_msg').textContent = '연결 실패: ' + e.message; });
+    $('#au_msg').textContent = 오류;
     return true;
   }
 
@@ -1508,8 +1501,19 @@
     // 인증 이벤트
     $('#au_submit').addEventListener('click', doAuth);
     $('#nwLogin').addEventListener('click', function () {
-      // 서버가 state 를 만들고 네이버웍스 일반 로그인 화면으로 보낸다
-      location.href = CFG.API_URL.replace(/\/+$/, '') + '/auth/start';
+      var b = $('#nwLogin');
+      b.disabled = true; $('#au_msg').textContent = '네이버웍스로 이동 중…';
+      // state 는 서버가 만든다. 받은 주소로 그대로 이동한다.
+      authPost('authStart', {}).then(function (d) {
+        if (!d || !d.ok || !d.url) {
+          b.disabled = false;
+          $('#au_msg').textContent = (d && d.error) || '네이버웍스 로그인을 시작할 수 없습니다.';
+          return;
+        }
+        location.href = d.url;
+      }).catch(function (e) {
+        b.disabled = false; $('#au_msg').textContent = '연결 실패: ' + e.message;
+      });
     });
     $('#au_pw').addEventListener('keydown', function (e) { if (e.key === 'Enter') doAuth(); });
     $('#au_id').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#au_pw').focus(); });

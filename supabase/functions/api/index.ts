@@ -538,37 +538,31 @@ function 난수(): string {
   return b64url(crypto.getRandomValues(new Uint8Array(32))).replace(/=+$/, '');
 }
 
-/** 이 함수가 서비스되는 주소 (리다이렉트 URL 을 코드에 박지 않기 위해 요청에서 읽는다) */
-function 함수주소(req: Request): string {
-  const u = new URL(req.url);
-  // /functions/v1/<이름>/auth/... → /functions/v1/<이름>
-  const base = u.pathname.replace(/\/auth\/(start|callback)\/?$/, '');
-  return `${u.origin}${base}`;
-}
-
 function 앱주소(): string {
   const v = 환경('APP_PUBLIC_BASE_URL').replace(/\/+$/, '');
   if (!v) throw new HttpError('APP_PUBLIC_BASE_URL 이 설정되지 않았습니다.', 500);
   return v;
 }
 
-/** 로그인 시작 — 네이버웍스 "일반 로그인" 화면으로 보낸다(전화번호 로그인이 되도록) */
-async function 로그인시작(req: Request): Promise<Response> {
+/** 로그인 시작 — 네이버웍스 "일반 로그인" 주소를 만들어 돌려준다.
+ *  브라우저가 이 주소로 이동한다. (서버가 302 로 보내지 않는 이유:
+ *  수파베이스 게이트웨이가 모든 함수 호출에 apikey 를 요구하므로,
+ *  주소창 이동으로는 함수를 직접 부를 수 없다.) */
+async function 로그인시작() {
   const clientId = 환경('NAVER_WORKS_CLIENT_ID');
-  if (!clientId) throw new HttpError('NAVER_WORKS_CLIENT_ID 가 설정되지 않았습니다.', 500);
+  if (!clientId) return { ok: false, error: '네이버웍스가 설정되지 않았습니다.' };
 
   const state = 난수();
   await sql`
     insert into partner."로그인상태" ("상태해시", "만료시각")
     values (${await sha256hex(state)}, now() + interval '10 minutes')
   `;
-  // 가끔 치워준다 (쌓이지 않게)
   await sql`delete from partner."로그인상태" where "만료시각" < now() - interval '1 hour'`;
 
   const authorize = new URL(NW_AUTHORIZE);
   authorize.search = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: `${함수주소(req)}/auth/callback`,
+    redirect_uri: 콜백주소(),
     scope: 'openid email profile',
     response_type: 'code',
     state,
@@ -578,17 +572,12 @@ async function 로그인시작(req: Request): Promise<Response> {
   // 일반 로그인 화면을 거쳐야 전화번호 로그인·기기승인이 가능하다.
   const 일반로그인 = new URL(NW_LOGIN);
   일반로그인.searchParams.set('accessUrl', authorize.toString());
-
-  return new Response(null, {
-    status: 302,
-    headers: { location: 일반로그인.toString(), 'cache-control': 'no-store' },
-  });
+  return { ok: true, url: 일반로그인.toString() };
 }
 
-function 로그인실패(이유: string): Response {
-  const url = new URL(앱주소() + '/');
-  url.searchParams.set('login_error', 이유);
-  return new Response(null, { status: 302, headers: { location: url.toString(), 'cache-control': 'no-store' } });
+/** 네이버웍스에 등록할 Redirect URL — 깃허브 페이지의 콜백 화면 */
+function 콜백주소(): string {
+  return 앱주소() + '/callback.html';
 }
 
 async function 로그인감사(작업: string, 대상: string, 상세: string) {
@@ -600,12 +589,10 @@ async function 로그인감사(작업: string, 대상: string, 상세: string) {
   } catch { /* 기록 실패가 로그인을 막지 않는다 */ }
 }
 
-/** 네이버웍스가 되돌려 보낸 요청 처리 */
-async function 로그인콜백(req: Request): Promise<Response> {
-  const q = new URL(req.url).searchParams;
-  const code = q.get('code') ?? '';
-  const state = q.get('state') ?? '';
-  if (!code || !state) return 로그인실패('잘못된 요청입니다.');
+/** 네이버웍스가 되돌려 보낸 code·state 를 콜백 화면이 전달해 온다 */
+async function 로그인콜백(code: string, state: string) {
+  const 실패 = (m: string) => ({ ok: false, error: m });
+  if (!code || !state) return 실패('잘못된 요청입니다.');
 
   // ① state 확인 — 1회용. 지우면서 꺼내 재사용을 막는다.
   const 남은 = await sql`
@@ -613,13 +600,13 @@ async function 로그인콜백(req: Request): Promise<Response> {
     where "상태해시" = ${await sha256hex(state)} and "만료시각" > now()
     returning "상태해시"
   `;
-  if (!남은.length) return 로그인실패('로그인 시간이 만료됐습니다. 다시 시도해 주세요.');
+  if (!남은.length) return 실패('로그인 시간이 만료됐습니다. 다시 시도해 주세요.');
 
   const clientId = 환경('NAVER_WORKS_CLIENT_ID');
   const clientSecret = 환경('NAVER_WORKS_CLIENT_SECRET');
-  if (!clientId || !clientSecret) return 로그인실패('서버 설정이 끝나지 않았습니다. 관리자에게 알려주세요.');
+  if (!clientId || !clientSecret) return 실패('서버 설정이 끝나지 않았습니다. 관리자에게 알려주세요.');
 
-  // ② 코드 → 토큰 (서버에서만)
+  // ② 코드 → 토큰 (서버에서만. client secret 은 브라우저에 가지 않는다)
   let 토큰: string;
   try {
     const r = await fetch(NW_TOKEN, {
@@ -630,7 +617,7 @@ async function 로그인콜백(req: Request): Promise<Response> {
         grant_type: 'authorization_code',
         client_id: clientId,
         client_secret: clientSecret,
-        redirect_uri: `${함수주소(req)}/auth/callback`,
+        redirect_uri: 콜백주소(),
       }),
       signal: AbortSignal.timeout(NW_시간제한),
     });
@@ -638,7 +625,7 @@ async function 로그인콜백(req: Request): Promise<Response> {
     토큰 = (await r.json()).access_token;
     if (!토큰) throw new Error('no access_token');
   } catch {
-    return 로그인실패('네이버웍스 인증에 실패했습니다.');
+    return 실패('네이버웍스 인증에 실패했습니다.');
   }
 
   // ③ 누구인지 확인
@@ -655,32 +642,32 @@ async function 로그인콜백(req: Request): Promise<Response> {
     이름 = String(u.name ?? '').trim();
     확인됨 = u.email_verified === true;
   } catch {
-    return 로그인실패('네이버웍스 정보를 읽지 못했습니다.');
+    return 실패('네이버웍스 정보를 읽지 못했습니다.');
   }
-  // 토큰은 여기서 버린다 (로그인 용도로만 썼다)
+  // 제공자 토큰은 여기서 버린다 (로그인 확인 용도로만 썼다)
 
   if (!sub || !이메일 || !확인됨) {
     await 로그인감사('로그인거부', 이메일 || '(이메일없음)', '이메일 미인증');
-    return 로그인실패('이메일 인증이 안 된 계정입니다.');
+    return 실패('이메일 인증이 안 된 계정입니다.');
   }
 
   // ④ 허용 도메인
-  const 허용 = 환경('NAVER_WORKS_ALLOWED_DOMAINS').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+  const 허용 = 허용도메인();
   if (허용.length && !허용.some((d) => 이메일.endsWith('@' + d))) {
     await 로그인감사('로그인거부', 이메일, '허용되지 않은 도메인');
-    return 로그인실패('회사 계정으로만 로그인할 수 있습니다.');
+    return 실패('회사 계정으로만 로그인할 수 있습니다.');
   }
 
   // ⑤ 우리 직원인지 — sub 먼저, 없으면 이메일. 없는 사람은 만들지 않는다.
-  let 사용자 = (await sql`select * from partner."사용자" where "네이버웍스ID" = ${sub}`)[0];
-  if (!사용자) 사용자 = (await sql`select * from partner."사용자" where lower("이메일") = ${이메일}`)[0];
-  if (!사용자) {
+  let 대상 = (await sql`select * from partner."사용자" where "네이버웍스ID" = ${sub}`)[0];
+  if (!대상) 대상 = (await sql`select * from partner."사용자" where lower("이메일") = ${이메일}`)[0];
+  if (!대상) {
     await 로그인감사('로그인거부', 이메일, '등록되지 않은 직원');
-    return 로그인실패(`등록되지 않은 계정입니다 (${이메일}). 관리자에게 등록을 요청하세요.`);
+    return 실패(`등록되지 않은 계정입니다 (${이메일}). 관리자에게 등록을 요청하세요.`);
   }
-  if (String(사용자.상태) === '정지') {
+  if (String(대상.상태) === '정지') {
     await 로그인감사('로그인거부', 이메일, '정지된 계정');
-    return 로그인실패('정지된 계정입니다.');
+    return 실패('정지된 계정입니다.');
   }
 
   // 신원 정보만 갱신한다. 권한·상태는 로그인으로 절대 바뀌지 않는다.
@@ -691,45 +678,15 @@ async function 로그인콜백(req: Request): Promise<Response> {
       "이름"         = coalesce(nullif("이름", ''), ${이름}),
       "최근로그인"   = now(),
       "로그인방식"   = '네이버웍스'
-    where "아이디" = ${사용자.아이디}
+    where "아이디" = ${대상.아이디}
   `;
-  await 로그인감사('로그인', String(사용자.이름 || 사용자.아이디), '네이버웍스 · ' + 이메일);
+  await 로그인감사('로그인', String(대상.이름 || 대상.아이디), '네이버웍스 · ' + 이메일);
 
-  // ⑥ 1회용 교환권으로 화면에 돌려보낸다.
-  //    세션 토큰을 주소에 실으면 방문기록·서버로그에 남으므로 쓰지 않는다.
-  const 티켓 = 난수();
-  await sql`
-    insert into partner."로그인티켓" ("티켓해시", "아이디", "만료시각")
-    values (${await sha256hex(티켓)}, ${사용자.아이디}, now() + interval '60 seconds')
-  `;
-  await sql`delete from partner."로그인티켓" where "만료시각" < now() - interval '1 hour'`;
-
-  const 돌아갈곳 = new URL(앱주소() + '/');
-  돌아갈곳.searchParams.set('ticket', 티켓);
-  return new Response(null, {
-    status: 302,
-    headers: { location: 돌아갈곳.toString(), 'cache-control': 'no-store' },
-  });
-}
-
-/** 교환권 → 실제 세션 토큰 (화면이 즉시 1회 호출) */
-async function 티켓교환(티켓: string) {
-  if (!티켓) return { ok: false, error: '잘못된 요청입니다.' };
-  const r = await sql`
-    delete from partner."로그인티켓"
-    where "티켓해시" = ${await sha256hex(티켓)} and "만료시각" > now()
-    returning "아이디"
-  `;
-  if (!r.length) return { ok: false, error: '로그인 정보가 만료됐습니다. 다시 로그인해 주세요.' };
-
-  const u = await 사용자찾기(String(r[0].아이디));
-  if (!u) return { ok: false, error: '계정을 찾을 수 없습니다.' };
-  if (u.상태 === '정지') return { ok: false, error: '정지된 계정입니다.' };
   return {
     ok: true,
-    token: await makeToken(u.아이디, u.권한 || 'staff'),
-    name: u.이름 || u.아이디,
-    role: u.권한 || 'staff',
+    token: await makeToken(String(대상.아이디), String(대상.권한 || 'staff')),
+    name: String(대상.이름 || 대상.아이디),
+    role: String(대상.권한 || 'staff'),
   };
 }
 
@@ -756,10 +713,17 @@ async function 처리(action: string, p: Record<string, unknown>): Promise<unkno
 
     // 네이버웍스: 화면이 로그인 버튼을 그릴지 판단하는 데 쓴다
     case 'authInfo':
-      return { ok: true, naverWorks: Boolean(환경('NAVER_WORKS_CLIENT_ID')) };
+      return {
+        ok: true,
+        naverWorks: Boolean(환경('NAVER_WORKS_CLIENT_ID')),
+        callbackUrl: 환경('APP_PUBLIC_BASE_URL') ? 콜백주소() : '',
+      };
 
-    case 'exchangeTicket':
-      return await 티켓교환(String(p.ticket ?? ''));
+    case 'authStart':
+      return await 로그인시작();
+
+    case 'authCallback':
+      return await 로그인콜백(String(p.code ?? ''), String(p.state ?? ''));
 
     case 'registerFirstAdmin': {
       const r = await sql`select count(*)::int as c from partner."사용자"`;
@@ -830,11 +794,6 @@ async function handler(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
 
   try {
-    // 네이버웍스 로그인은 브라우저가 "주소로 직접 이동"하므로 경로로 받는다
-    // 끝에 '/' 가 붙어 들어와도 같은 경로로 본다
-    const 경로 = new URL(req.url).pathname.replace(/\/+$/, '');
-    if (req.method === 'GET' && 경로.endsWith('/auth/start'))    return await 로그인시작(req);
-    if (req.method === 'GET' && 경로.endsWith('/auth/callback')) return await 로그인콜백(req);
 
     let p: Record<string, unknown> = {};
     let action = 'ping';

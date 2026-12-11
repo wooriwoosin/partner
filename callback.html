@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>로그인 중… — 협력점 관리앱</title>
+  <link rel="stylesheet" href="assets/styles.css?v=20261211c" />
+</head>
+<body>
+  <!--
+    네이버웍스가 로그인을 마치고 돌아오는 곳입니다.
+    여기서는 code·state 를 받아 서버(Edge Function)로 넘기기만 합니다.
+    비밀값(client secret)은 서버에만 있고 이 화면에는 없습니다.
+  -->
+  <div class="auth-screen" style="display:flex">
+    <div class="auth-card">
+      <h1 class="auth-title">협력점 관리앱</h1>
+      <div class="auth-sub">네이버웍스 로그인</div>
+      <div id="msg" class="auth-msg" style="text-align:center;padding:18px 0">
+        <span class="spin"></span> 로그인 처리 중…
+      </div>
+      <a id="back" href="./" class="btn ghost" style="width:100%;display:none;text-align:center">로그인 화면으로</a>
+    </div>
+  </div>
+
+  <script src="assets/config.js?v=20261211c"></script>
+  <script>
+  (function () {
+    var CFG = window.APP_CONFIG || {};
+    var msg = document.getElementById('msg');
+    function 실패(t) {
+      msg.textContent = t;
+      document.getElementById('back').style.display = '';
+    }
+    function headers() {
+      var h = { 'Content-Type': 'text/plain;charset=utf-8' };
+      if (CFG.API_KEY) { h['apikey'] = CFG.API_KEY; h['Authorization'] = 'Bearer ' + CFG.API_KEY; }
+      return h;
+    }
+
+    var q = new URLSearchParams(location.search);
+    var code = q.get('code'), state = q.get('state');
+    if (q.get('error')) return 실패('네이버웍스에서 거절했습니다: ' + q.get('error'));
+    if (!code || !state) return 실패('잘못된 접근입니다.');
+
+    fetch(CFG.API_URL, {
+      method: 'POST', headers: headers(),
+      body: JSON.stringify({ action: 'authCallback', code: code, state: state })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.ok) return 실패((d && d.error) || '로그인에 실패했습니다.');
+      try {
+        localStorage.setItem('partner_token', d.token);
+        localStorage.setItem('partner_user', d.name || '');
+        localStorage.setItem('partner_role', d.role || 'staff');
+      } catch (e) {}
+      // 주소에 code·state 가 남지 않도록 교체 이동
+      location.replace('./');
+    }).catch(function (e) { 실패('연결 실패: ' + e.message); });
+  })();
+  </script>
+</body>
+</html>

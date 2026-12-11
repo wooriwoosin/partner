@@ -35,17 +35,10 @@ create table if not exists partner."로그인상태" (
 );
 comment on table partner."로그인상태" is 'OAuth state. 1회용·10분 만료. 재사용·위조를 막는다.';
 
-create table if not exists partner."로그인티켓" (
-  "티켓해시"  text primary key,
-  "아이디"    text not null,
-  "만든시각"  timestamptz not null default now(),
-  "만료시각"  timestamptz not null
-);
-comment on table partner."로그인티켓" is
-  '네이버웍스 인증 후 화면으로 돌려보낼 때 쓰는 1회용 교환권(60초). 실제 세션 토큰이 주소창·방문기록에 남지 않게 한다.';
-
 alter table partner."로그인상태" enable row level security;
-alter table partner."로그인티켓" enable row level security;
+
+-- 예전 설계에서 쓰던 표 (지금은 콜백 화면이 토큰을 바로 받으므로 필요 없음)
+drop table if exists partner."로그인티켓";
 
 -- ------------------------------------------------------------
 -- ③ 확인 — 이메일은 SQL 로 넣지 않습니다.
