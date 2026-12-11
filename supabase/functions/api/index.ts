@@ -12,7 +12,7 @@
 
 import postgres from 'npm:postgres@3.4.9';
 
-const VERSION = '2026-10-14a';
+const VERSION = '2026-12-11a';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, {
   prepare: false, // 트랜잭션 풀러(Supavisor) 호환
@@ -656,18 +656,19 @@ async function 로그인콜백(code: string, state: string) {
     await 로그인감사('로그인거부', '(이메일없음)', 'UserInfo 항목: ' + 받은필드);
     return 실패('네이버웍스 계정에 이메일이 없습니다. scope 에 email 이 있는지 확인이 필요합니다.');
   }
-  // email_verified 는 네이버웍스가 안 보낼 수 있다.
-  // 회사가 발급·관리하는 계정이고, 뒤에서 허용도메인·등록직원 검사를 또 하므로
-  // "없으면 통과", "명시적으로 false 면 거부" 로 둔다.
-  if (인증플래그 === false) {
-    await 로그인감사('로그인거부', 이메일, '이메일 미인증(email_verified=false)');
-    return 실패('이메일 인증이 안 된 계정입니다.');
-  }
+  // email_verified 로는 막지 않는다.
+  // 네이버웍스는 회사가 발급·관리하는 테넌트 계정이라 이메일이 자가 주장이 아니고,
+  // 실제로 이 값을 true 로 주지 않는다(미제공 또는 false). 이걸로 막으면 전원이 못 들어온다.
+  // 대신 아래 두 가지가 그 역할을 한다:
+  //   · 허용 도메인 검사
+  //   · "관리자가 계정관리에서 미리 등록한 이메일"인지 검사 (자동 생성 없음)
+  // 값은 기록만 해둔다.
+  const 인증표기 = 인증플래그 === undefined ? 'email_verified 미제공' : `email_verified=${String(인증플래그)}`;
 
   // ④ 허용 도메인
   const 허용 = 허용도메인();
   if (허용.length && !허용.some((d) => 이메일.endsWith('@' + d))) {
-    await 로그인감사('로그인거부', 이메일, '허용되지 않은 도메인');
+    await 로그인감사('로그인거부', 이메일, `허용되지 않은 도메인 · ${인증표기}`);
     return 실패('회사 계정으로만 로그인할 수 있습니다.');
   }
 
@@ -675,11 +676,11 @@ async function 로그인콜백(code: string, state: string) {
   let 대상 = (await sql`select * from partner."사용자" where "네이버웍스ID" = ${sub}`)[0];
   if (!대상) 대상 = (await sql`select * from partner."사용자" where lower("이메일") = ${이메일}`)[0];
   if (!대상) {
-    await 로그인감사('로그인거부', 이메일, '등록되지 않은 직원');
+    await 로그인감사('로그인거부', 이메일, `등록되지 않은 직원 · ${인증표기}`);
     return 실패(`등록되지 않은 계정입니다 (${이메일}). 관리자에게 등록을 요청하세요.`);
   }
   if (String(대상.상태) === '정지') {
-    await 로그인감사('로그인거부', 이메일, '정지된 계정');
+    await 로그인감사('로그인거부', 이메일, `정지된 계정 · ${인증표기}`);
     return 실패('정지된 계정입니다.');
   }
 
@@ -694,7 +695,7 @@ async function 로그인콜백(code: string, state: string) {
     where "아이디" = ${대상.아이디}
   `;
   await 로그인감사('로그인', String(대상.이름 || 대상.아이디),
-                 '네이버웍스 · ' + 이메일 + (인증플래그 === undefined ? ' (email_verified 미제공)' : ''));
+                 `네이버웍스 · ${이메일} · ${인증표기}`);
 
   return {
     ok: true,
