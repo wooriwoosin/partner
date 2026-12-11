@@ -175,7 +175,7 @@
     $('#mp_msg').textContent = '';
     $('#mp_old').value = ''; $('#mp_new').value = '';
     applyRoleUI();
-    $('#usersTbody').innerHTML = '<tr><td colspan="5" class="empty"><span class="spin"></span></td></tr>';
+    $('#usersTbody').innerHTML = '<tr><td colspan="6" class="empty"><span class="spin"></span></td></tr>';
     // 권한은 서버(시트) 값이 최종 기준 — 오래된 로그인 세션도 여기서 교정된다
     apiPost({ action: 'listUsers' }).then(function (d) {
       if (d.role) {
@@ -184,8 +184,9 @@
         $('#userName').textContent = USER ? ('● ' + USER + (isAdmin() ? ' (어드민)' : ' (스태프)')) : '';
         applyRoleUI();
       }
+      NW_DOMAINS = d.domains || [];
       if (isAdmin()) renderUsers(d.users || []);
-    }).catch(function (e) { $('#usersTbody').innerHTML = '<tr><td colspan="5" class="empty">' + esc(e.message) + '</td></tr>'; });
+    }).catch(function (e) { $('#usersTbody').innerHTML = '<tr><td colspan="6" class="empty">' + esc(e.message) + '</td></tr>'; });
   }
 
   // 어드민 전용 영역 표시/숨김
@@ -210,16 +211,46 @@
       $('#mp_msg').className = 'auth-msg'; $('#mp_msg').textContent = e.message;
     });
   }
+  var NW_DOMAINS = [];
   function renderUsers(list) {
-    if (!list.length) { $('#usersTbody').innerHTML = '<tr><td colspan="5" class="empty">계정 없음</td></tr>'; return; }
+    $('#nwHint').style.display = '';
+    if (!list.length) { $('#usersTbody').innerHTML = '<tr><td colspan="6" class="empty">계정 없음</td></tr>'; return; }
     $('#usersTbody').innerHTML = list.map(function (u) {
       var me = u.아이디 === (localStorage.getItem('partner_user_id') || '');
-      return '<tr><td><b>' + esc(u.아이디) + '</b>' + (me ? ' <span class="chip inc">나</span>' : '') +
-        '</td><td>' + esc(u.이름 || '') + '</td><td>' + esc(u.권한 === 'admin' ? '어드민' : '스태프') +
-        '</td><td>' + esc(u.상태 || '') + '</td><td style="white-space:nowrap">' +
+      var 정지 = String(u.상태) === '정지';
+      var sel = function (값, 보기) {
+        return 보기.map(function (o) {
+          return '<option value="' + esc(o[0]) + '"' + (o[0] === 값 ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+        }).join('');
+      };
+      return '<tr' + (정지 ? ' class="off"' : '') + ' data-id="' + esc(u.아이디) + '">' +
+        '<td><b>' + esc(u.아이디) + '</b>' + (me ? ' <span class="chip inc">나</span>' : '') + '</td>' +
+        '<td>' + esc(u.이름 || '') + '</td>' +
+        '<td><input class="email" type="email" placeholder="' +
+          (NW_DOMAINS.length ? '아이디@' + esc(NW_DOMAINS[0]) : '회사 이메일') + '" value="' + esc(u.이메일 || '') + '" />' +
+          (u.연동됨 ? ' <span class="chip linked">연동됨</span>' : '') + '</td>' +
+        '<td><select class="mini role">' + sel(u.권한, [['staff', '스태프'], ['admin', '어드민']]) + '</select></td>' +
+        '<td><select class="mini stat">' + sel(u.상태, [['활성', '활성'], ['정지', '정지(퇴사)']]) + '</select></td>' +
+        '<td style="white-space:nowrap">' +
+        '<button class="btn sm primary save-user">저장</button> ' +
         '<button class="btn sm ghost pw-user" data-id="' + esc(u.아이디) + '">비번초기화</button> ' +
-        (list.length > 1 && !me ? '<button class="btn sm danger del-user" data-id="' + esc(u.아이디) + '">삭제</button>' : '') + '</td></tr>';
+        (list.length > 1 && !me ? '<button class="btn sm danger del-user" data-id="' + esc(u.아이디) + '">삭제</button>' : '') +
+        '</td></tr>';
     }).join('');
+
+    $$('#usersTbody .save-user').forEach(function (b) {
+      b.onclick = function () {
+        var tr = b.closest('tr'), id = tr.getAttribute('data-id');
+        b.disabled = true;
+        apiPost({
+          action: 'updateUser', id: id,
+          이메일: $('.email', tr).value.trim(),
+          권한: $('.role', tr).value,
+          상태: $('.stat', tr).value
+        }).then(function () { toast(id + ' 저장되었습니다', 'ok'); openUsers(); })
+          .catch(function (e) { b.disabled = false; toast('저장 실패: ' + e.message, 'err'); });
+      };
+    });
     $$('#usersTbody .del-user').forEach(function (b) {
       b.onclick = function () {
         var id = b.getAttribute('data-id');

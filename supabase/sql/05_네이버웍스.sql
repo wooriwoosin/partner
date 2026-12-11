@@ -48,22 +48,10 @@ alter table partner."로그인상태" enable row level security;
 alter table partner."로그인티켓" enable row level security;
 
 -- ------------------------------------------------------------
--- ③ 직원 이메일 채우기  ★ 여기만 직접 고치세요 ★
---    네이버웍스 로그인은 "이메일이 등록된 직원"만 들어올 수 있습니다.
---    아래 7줄의 이메일을 실제 회사 이메일로 바꾼 뒤 함께 실행하세요.
---    (모르는 사람은 그 줄을 지우고 나중에 추가해도 됩니다)
--- ------------------------------------------------------------
-update partner."사용자" set "이메일" = 'mj@w-network.co.kr'      where "아이디" = 'kmj';
--- update partner."사용자" set "이메일" = '???@w-network.co.kr'  where "아이디" = '박재현';
--- update partner."사용자" set "이메일" = '???@w-network.co.kr'  where "아이디" = '양승하';
--- update partner."사용자" set "이메일" = '???@w-network.co.kr'  where "아이디" = '권준현';
--- update partner."사용자" set "이메일" = '???@w-network.co.kr'  where "아이디" = '김담민';
--- update partner."사용자" set "이메일" = '???@w-network.co.kr'  where "아이디" = '엄태공';
--- update partner."사용자" set "이메일" = '???@w-network.co.kr'  where "아이디" = '강현우';
-
--- ------------------------------------------------------------
--- ④ 확인 — 이메일이 빈 사람은 네이버웍스로 로그인할 수 없습니다
+-- ③ 확인 — 이메일은 SQL 로 넣지 않습니다.
+--    앱 [계정관리] 화면에서 직원별로 네이버웍스 이메일을 넣고 저장하세요.
+--    퇴사자도 거기서 상태를 '정지' 로 바꾸면 됩니다.
 -- ------------------------------------------------------------
 select "아이디", "이름", "권한", "상태",
-       coalesce("이메일", '⚠️ 미등록') as "이메일"
+       coalesce("이메일", '— 계정관리에서 입력') as "네이버웍스 이메일"
 from partner."사용자" order by "권한", "아이디";

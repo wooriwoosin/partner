@@ -7,7 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f8cff'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E協%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
-  <link rel="stylesheet" href="assets/styles.css?v=20261211a" />
+  <link rel="stylesheet" href="assets/styles.css?v=20261211b" />
 </head>
 <body>
   <div id="authScreen" class="auth-screen">
@@ -282,9 +282,14 @@
         </div>
         <div style="margin-top:14px" class="table-wrap admin-only">
           <table style="min-width:0">
-            <thead><tr><th>아이디</th><th>이름</th><th>권한</th><th>상태</th><th></th></tr></thead>
+            <thead><tr><th>아이디</th><th>이름</th><th>네이버웍스 이메일</th><th>권한</th><th>상태</th><th></th></tr></thead>
             <tbody id="usersTbody"></tbody>
           </table>
+        </div>
+        <div id="nwHint" class="preview-box admin-only" style="margin-top:10px;display:none">
+          💡 <b>네이버웍스 이메일</b>을 넣어두면 그 직원이 <b>[네이버웍스로 로그인]</b> 을 쓸 수 있습니다.
+          비워두면 아이디·비밀번호로만 들어옵니다.<br>
+          퇴사자는 <b>상태를 정지</b>로 바꾸세요. 기록은 남고 로그인만 막힙니다.
         </div>
         <div id="staffNote" class="preview-box" style="display:none;margin-top:14px">
           스태프 계정입니다. 업체 정보 조회·등록·수정은 어드민과 동일하게 가능하며,
@@ -347,7 +352,7 @@
   <div id="toast"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="assets/config.js?v=20261211a"></script>
-  <script src="assets/app.js?v=20261211a"></script>
+  <script src="assets/config.js?v=20261211b"></script>
+  <script src="assets/app.js?v=20261211b"></script>
 </body>
 </html>

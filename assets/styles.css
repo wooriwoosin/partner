@@ -198,3 +198,10 @@ thead th.sortable:hover { color: var(--accent); }
 .btn.nw:hover { background: #00b336; }
 .auth-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 12px; color: #9aa4b2; font-size: 12px; }
 .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: #e3e8ef; }
+
+/* 멤버관리 — 네이버웍스 연동 */
+#usersTbody input.email { width: 100%; min-width: 190px; font-size: 12px; padding: 5px 8px; }
+#usersTbody select.mini { font-size: 12px; padding: 4px 6px; }
+#usersTbody tr.off { background: #fafbfc; color: #98a2b3; }
+#usersTbody tr.off b { color: #98a2b3; }
+.chip.linked { background: rgba(0,199,60,.14); color: #00803c; }

@@ -169,11 +169,11 @@ async function 해시맞나(저장값: string, 아이디: string, pw: string): P
 
 /* ------------------------- 사용자 ------------------------- */
 
-type 사용자 = { 아이디: string; 비번해시: string; 이름: string; 권한: string; 상태: string };
+type 사용자 = { 아이디: string; 비번해시: string; 이름: string; 권한: string; 상태: string; 이메일: string | null };
 
 async function 사용자찾기(아이디: string): Promise<사용자 | null> {
   const r = await sql<사용자[]>`
-    select "아이디", "비번해시", "이름", "권한", "상태"
+    select "아이디", "비번해시", "이름", "권한", "상태", "이메일"
     from partner."사용자" where "아이디" = ${String(아이디).trim()}
   `;
   return r.length ? r[0] : null;
@@ -379,19 +379,105 @@ async function 로그인(id: string, pw: string) {
 
 async function 계정목록() {
   return await sql`
-    select "아이디", "이름", "권한", "상태"
-    from partner."사용자" order by "권한", "아이디"
+    select "아이디", "이름", "권한", "상태", "이메일",
+           ("네이버웍스ID" is not null) as "연동됨",
+           "최근로그인"
+    from partner."사용자" order by "상태", "권한", "아이디"
   `;
 }
 
-async function 계정추가(id: string, pw: string, name: string, role: string) {
+/** 허용 도메인 목록 (화면에 안내로 보여주고, 서버에서도 검사한다) */
+function 허용도메인(): string[] {
+  return 환경('NAVER_WORKS_ALLOWED_DOMAINS')
+    .split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+}
+
+/** 계정 수정 — 네이버웍스 이메일 연동 · 권한 · 상태(퇴사처리) */
+async function 계정수정(관리자: 로그인정보, p: Record<string, unknown>) {
+  const 아이디 = String(p.id ?? '').trim();
+  if (!아이디) return { ok: false, error: '아이디가 없습니다.' };
+  const 대상 = await 사용자찾기(아이디);
+  if (!대상) return { ok: false, error: '없는 아이디입니다.' };
+
+  const 바꿀값: Record<string, unknown> = {};
+  const 기록: string[] = [];
+
+  if (p['이메일'] !== undefined) {
+    const 입력 = String(p['이메일'] ?? '').trim().toLowerCase();
+    if (입력) {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(입력)) return { ok: false, error: '이메일 형식이 아닙니다.' };
+      const 허용 = 허용도메인();
+      if (허용.length && !허용.some((d) => 입력.endsWith('@' + d))) {
+        return { ok: false, error: `회사 도메인만 쓸 수 있습니다 (${허용.join(', ')})` };
+      }
+      const 겹침 = await sql`
+        select "아이디" from partner."사용자" where lower("이메일") = ${입력} and "아이디" <> ${아이디}
+      `;
+      if (겹침.length) return { ok: false, error: `이미 ${겹침[0].아이디} 계정이 쓰는 이메일입니다.` };
+    }
+    바꿀값['이메일'] = 입력 || null;
+    // 이메일을 바꾸거나 지우면 기존 연동을 끊는다 (다음 로그인 때 새로 연결)
+    바꿀값['네이버웍스ID'] = null;
+    기록.push(`이메일: ${대상.이메일 || '(없음)'} → ${입력 || '(없음)'}`);
+  }
+
+  if (p['권한'] !== undefined) {
+    const 권한 = String(p['권한']);
+    if (권한 !== 'admin' && 권한 !== 'staff') return { ok: false, error: '권한 값이 잘못됐습니다.' };
+    바꿀값['권한'] = 권한;
+    기록.push(`권한: ${대상.권한} → ${권한}`);
+  }
+
+  if (p['상태'] !== undefined) {
+    const 상태 = String(p['상태']);
+    if (상태 !== '활성' && 상태 !== '정지') return { ok: false, error: '상태 값이 잘못됐습니다.' };
+    바꿀값['상태'] = 상태;
+    기록.push(`상태: ${대상.상태} → ${상태}`);
+  }
+
+  if (!Object.keys(바꿀값).length) return { ok: false, error: '바꿀 내용이 없습니다.' };
+
+  // 어드민이 한 명도 안 남는 변경은 막는다 (아무도 못 들어가는 사고 방지)
+  const 어드민될까 = (바꿀값['권한'] ?? 대상.권한) === 'admin' && (바꿀값['상태'] ?? 대상.상태) === '활성';
+  if (!어드민될까 && 대상.권한 === 'admin' && 대상.상태 === '활성') {
+    const 남는수 = await sql`
+      select count(*)::int as c from partner."사용자"
+      where "권한" = 'admin' and "상태" = '활성' and "아이디" <> ${아이디}
+    `;
+    if (남는수[0].c === 0) {
+      return { ok: false, error: '마지막 어드민입니다. 다른 사람을 먼저 어드민으로 지정하세요.' };
+    }
+  }
+
+  await sql`update partner."사용자" set ${sql(바꿀값)} where "아이디" = ${아이디}`;
+  log_계정(관리자, 아이디, 기록.join(' | '));
+  return { ok: true };
+}
+
+function log_계정(관리자: 로그인정보, 대상: string, 상세: string) {
+  sql`
+    insert into partner."변경로그" ("아이디", "이름", "작업", "대상", "상세")
+    values (${관리자.id}, ${관리자.name}, '계정수정', ${대상}, ${상세})
+  `.catch(() => {});
+}
+
+async function 계정추가(id: string, pw: string, name: string, role: string, email?: string) {
   id = String(id || '').trim();
   if (id.length < 3) return { ok: false, error: '아이디는 3자 이상이어야 합니다.' };
   if (String(pw || '').length < 4) return { ok: false, error: '비밀번호는 4자 이상이어야 합니다.' };
   if (await 사용자찾기(id)) return { ok: false, error: '이미 있는 아이디입니다.' };
+  const 이메일 = String(email ?? '').trim().toLowerCase() || null;
+  if (이메일) {
+    const 허용 = 허용도메인();
+    if (허용.length && !허용.some((d) => 이메일.endsWith('@' + d))) {
+      return { ok: false, error: `회사 도메인만 쓸 수 있습니다 (${허용.join(', ')})` };
+    }
+    const 겹침 = await sql`select "아이디" from partner."사용자" where lower("이메일") = ${이메일}`;
+    if (겹침.length) return { ok: false, error: `이미 ${겹침[0].아이디} 계정이 쓰는 이메일입니다.` };
+  }
   await sql`
-    insert into partner."사용자" ("아이디", "비번해시", "이름", "권한")
-    values (${id}, ${await 새해시(pw)}, ${name || id}, ${role === 'admin' ? 'admin' : 'staff'})
+    insert into partner."사용자" ("아이디", "비번해시", "이름", "권한", "이메일")
+    values (${id}, ${await 새해시(pw)}, ${name || id}, ${role === 'admin' ? 'admin' : 'staff'}, ${이메일})
   `;
   return { ok: true };
 }
@@ -712,13 +798,17 @@ async function 처리(action: string, p: Record<string, unknown>): Promise<unkno
 
     case 'listUsers': {
       const u = await 인증(token);
-      return { ok: true, users: await 계정목록(), me: u.id, role: u.role };
+      return { ok: true, users: await 계정목록(), me: u.id, role: u.role, domains: 허용도메인() };
     }
 
     case 'createUser': {
       await 어드민인증(token);
-      return await 계정추가(String(p.id ?? ''), String(p.pw ?? ''), String(p.name ?? ''), String(p.role ?? 'staff'));
+      return await 계정추가(String(p.id ?? ''), String(p.pw ?? ''), String(p.name ?? ''),
+                          String(p.role ?? 'staff'), p['이메일'] === undefined ? undefined : String(p['이메일']));
     }
+
+    case 'updateUser':
+      return await 계정수정(await 어드민인증(token), p);
 
     case 'deleteUser':
       await 어드민인증(token);
