@@ -33,7 +33,14 @@
 
 ## 로그인 / 계정
 - 로그인은 **네이버웍스**(권장)와 **아이디·비밀번호**(전환기간) 두 가지.
-- 네이버웍스 허용 도메인: `woori777.by-works.com` (Edge Function 환경변수 `NAVER_WORKS_ALLOWED_DOMAINS`)
+- ⚠️ **수파베이스 Secrets 는 프로젝트 전체 공용이다** (함수별이 아니다).
+  이 프로젝트(`iwfiilgjiqkdsuybqwwk`)에는 **우신인트라넷(`nw-auth`)** 도 함께 들어 있어서,
+  흔한 이름(`APP_PUBLIC_BASE_URL` 등)을 쓰면 서로 덮어쓴다. 실제로 그 사고가 한 번 났다.
+  이 앱의 변수는 반드시 **`PARTNER_` 접두사**를 붙인다.
+  - `PARTNER_APP_PUBLIC_BASE_URL` / `PARTNER_NAVER_WORKS_CLIENT_ID`
+  - `PARTNER_NAVER_WORKS_CLIENT_SECRET` / `PARTNER_NAVER_WORKS_ALLOWED_DOMAINS`
+  - 허용 도메인 값: `woori777.by-works.com`
+- 네이버웍스 OAuth Client App 도 앱마다 따로 쓰는 게 안전하다 (Secret 공유를 피한다).
 - 직원 이메일 연동·권한 변경·퇴사처리는 **앱 [계정관리] 화면에서** 한다. SQL 로 직접 고치지 않는다.
 - 퇴사자는 삭제하지 말고 **상태를 '정지'** 로. 기록은 남기고 로그인만 막는다.
 - 네이버웍스가 "누구인지"만 증명한다. 권한·상태는 로그인으로 절대 바뀌지 않는다.

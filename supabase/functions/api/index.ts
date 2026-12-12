@@ -12,7 +12,7 @@
 
 import postgres from 'npm:postgres@3.4.9';
 
-const VERSION = '2026-12-11a';
+const VERSION = '2026-12-12a';
 
 const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, {
   prepare: false, // 트랜잭션 풀러(Supavisor) 호환
@@ -525,8 +525,11 @@ const NW_TOKEN     = 'https://auth.worksmobile.com/oauth2/v2.0/token';
 const NW_USERINFO  = 'https://auth.worksmobile.com/oauth2/v2.0/userinfo';
 const NW_시간제한  = 8000;   // 바깥 호출은 짧게 끊는다
 
+// ⚠️ 수파베이스 Secrets 는 "함수별"이 아니라 "프로젝트 전체 공용"이다.
+// 이 프로젝트에는 우신인트라넷(nw-auth)도 들어 있어서, 흔한 이름을 쓰면 서로 덮어쓴다.
+// 그래서 이 앱 전용으로 PARTNER_ 접두사를 붙인 이름만 쓴다.
 function 환경(이름: string): string {
-  return (Deno.env.get(이름) ?? '').trim();
+  return (Deno.env.get('PARTNER_' + 이름) ?? '').trim();
 }
 
 async function sha256hex(s: string): Promise<string> {
