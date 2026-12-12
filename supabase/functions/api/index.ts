@@ -792,6 +792,29 @@ async function 처리(action: string, p: Record<string, unknown>): Promise<unkno
     case 'updateUser':
       return await 계정수정(await 어드민인증(token), p);
 
+    // 설정 점검 (어드민 전용) — 비밀값은 "있다/없다"만 보여준다.
+    // 이 수파베이스 프로젝트는 우신인트라넷과 함께 쓰므로, 변수가 섞이지 않았는지 확인용.
+    case 'authDiag': {
+      await 어드민인증(token);
+      const 있나 = (n: string) => Boolean((Deno.env.get(n) ?? '').trim());
+      return {
+        ok: true,
+        버전: VERSION,
+        우리설정: {
+          'PARTNER_APP_PUBLIC_BASE_URL': 환경('APP_PUBLIC_BASE_URL') || '(없음)',
+          'PARTNER_NAVER_WORKS_CLIENT_ID': 있나('PARTNER_NAVER_WORKS_CLIENT_ID') ? '설정됨' : '(없음)',
+          'PARTNER_NAVER_WORKS_CLIENT_SECRET': 있나('PARTNER_NAVER_WORKS_CLIENT_SECRET') ? '설정됨' : '(없음)',
+          'PARTNER_NAVER_WORKS_ALLOWED_DOMAINS': 허용도메인().join(', ') || '(없음)',
+        },
+        콜백주소: 환경('APP_PUBLIC_BASE_URL') ? 콜백주소() : '(APP_PUBLIC_BASE_URL 필요)',
+        // 접두사 없는 변수는 다른 앱(우신인트라넷 등)의 것이다. 우리는 읽지 않는다.
+        다른앱변수: ['APP_PUBLIC_BASE_URL', 'NAVER_WORKS_CLIENT_ID',
+                   'NAVER_WORKS_CLIENT_SECRET', 'NAVER_WORKS_ALLOWED_DOMAINS']
+          .filter(있나).join(', ') || '(없음)',
+        안내: '우리 앱은 PARTNER_ 로 시작하는 변수만 읽습니다. 다른앱변수는 건드리지 마세요.',
+      };
+    }
+
     case 'deleteUser':
       await 어드민인증(token);
       return await 계정삭제(String(p.id ?? ''));
