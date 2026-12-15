@@ -876,6 +876,20 @@
     return out;
   }
 
+  // 괄호 안 부가설명(지점명 등)만 뽑는다. normKey 는 (O)/(X) 마커만 떼고 괄호는 남긴다.
+  function parenInner(s) {
+    var m = normKey(s).match(/[\(（]([^)）]+)[\)）]/);
+    return m ? m[1] : '';
+  }
+  // 양쪽 다 괄호가 있는데 내용이 다르면 서로 "다른 지점"이다.
+  //   시트 '엠투엠(우사인)' vs 파일 '엠투엠(우사인/광주지사)'  → 다른 업체 (신규로 잡아야 함)
+  // 한쪽만 괄호가 있으면 같은 업체로 본다.
+  //   시트 '기가몬스터(에이블정보통신)' ↔ 파일 '기가몬스터'      → 같은 업체
+  function 다른지점(a, b) {
+    var pa = parenInner(a), pb = parenInner(b);
+    return !!pa && !!pb && pa !== pb;
+  }
+
   // 유치자에 붙는 꼬리표를 뗀 후보들 (예: 홍성휴대폰멀티샵_HM → 홍성휴대폰멀티샵)
   function branchCandidates(b) {
     var out = [b];
@@ -1106,7 +1120,11 @@
       var vs = nameVariants(raw), amb = false;
       for (var i = 0; i < vs.length; i++) {
         if (varDup[vs[i]]) { amb = true; continue; }
-        if (varKey[vs[i]]) return varKey[vs[i]];
+        var c = varKey[vs[i]];
+        if (!c) continue;
+        // 괄호 안이 서로 다르면 같은 이름이어도 다른 지점이다 → 매칭하지 않는다
+        if (다른지점(raw, c.업체명) || 다른지점(raw, c.소속원문)) continue;
+        return c;
       }
       return amb ? 'AMBIGUOUS' : null;
     }
