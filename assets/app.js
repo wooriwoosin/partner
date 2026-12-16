@@ -1139,22 +1139,34 @@
       total++;
       var yu0 = UP.markerCol >= 0 ? cellAt(r0, UP.markerCol) : '';
       var branch0 = yu0.replace(/^[\(（]\s*[oOxX○×?？]\s*[\)）]\s*/, '').trim();  // (O)/(X) 떼기
-      // 유치자를 지점으로 인정하는 조건:
-      //   ① 시트에 그 이름의 업체가 유일하게 존재하고
-      //   ② 그 이름에 소속의 업체명이 들어있을 것 (예: '서초점_옆커폰' ⊃ '옆커폰')
-      // ②가 없으면 담당 사원 이름(예: '최성훈')이 동명 업체와 잘못 엮일 수 있다.
+      // 유치자를 지점으로 인정하는 조건 — 둘 중 하나면 된다.
+      //   ① 유치자 이름 안에 본사명이 들어 있다 (예: '아주대점_옆커폰' ⊃ '옆커폰')
+      //      → 시트에 없어도 지점으로 본다. 새로 생긴 지점이 묻히지 않게.
+      //   ② 시트에서 찾아낸 업체가 본사 소속이다 (예: '신에이치엠(홍성휴대폰멀티샵)' ⊃ '신에이치엠')
+      // 둘 다 "본사명 포함"을 요구하므로, 담당 사원 이름(예: '최성훈', '김민기')은
+      // 소속의 업체명을 품고 있을 리 없어 지점으로 오인되지 않는다.
       var useBranch = false, branchTarget = '';
       if (branch0) {
         var core = normKey(companyName(raw0));
         var cands0 = branchCandidates(branch0);
+        // ① 이름만으로 판단 — 시트 존재 여부와 무관 (신규 지점을 잡기 위함).
+        //    지점은 반드시 '지점명_본사명' 형태여야 한다 (예: 아주대점_옆커폰).
+        //    단순히 본사명을 "포함"하는 것만으로는 안 된다 —
+        //    (X)아이오2 · (X)다드림 직원 · (X)엠투엠5 처럼 같은 업체의
+        //    계정번호·사원 구분이 지점으로 둔갑해 가짜 업체가 생긴다.
         for (var ci = 0; ci < cands0.length && !useBranch; ci++) {
-          var hit0 = findExisting(cands0[ci]);
+          var nk0 = normKey(cands0[ci]);
+          if (core && nk0 !== core && nk0.slice(-(core.length + 1)) === '_' + core) {
+            useBranch = true; branchTarget = cands0[ci];
+          }
+        }
+        // ② 시트에 있는 업체로 확인되는 경우
+        for (var cj = 0; cj < cands0.length && !useBranch; cj++) {
+          var hit0 = findExisting(cands0[cj]);
           if (!hit0 || hit0 === 'AMBIGUOUS') continue;
-          // 지점명 안에 본사명이 있거나(서초점_옆커폰 ⊃ 옆커폰),
-          // 찾아낸 시트 업체가 본사 소속이거나(신에이치엠(홍성휴대폰멀티샵) ⊃ 신에이치엠)
-          var okA = !!core && normKey(cands0[ci]).indexOf(core) >= 0;
-          var okB = !!core && normKey(hit0.업체명 || '').indexOf(core) >= 0;
-          if (okA || okB) { useBranch = true; branchTarget = cands0[ci]; }
+          if (core && normKey(hit0.업체명 || '').indexOf(core) >= 0) {
+            useBranch = true; branchTarget = cands0[cj];
+          }
         }
       }
       var target = useBranch ? branchTarget : raw0;
@@ -1207,8 +1219,14 @@
         continue;
       }
       var g = classify(raw);
-      if (branch) {   // 유치자로 지점을 특정했는데 시트에 없으면, 임의로 만들지 않고 건너뛴다
-        ambiguous++;
+      if (branch) {
+        // 유치자로 특정한 지점이 시트에 없다 → 새로 생긴 지점이다.
+        // 소속원문은 본사 기호 + 지점명 (기존 지점들과 같은 형태: ■■신당점_옆커폰)
+        cands.push({
+          소속원문: leadSymbol(raw) + branch, 업체명: branch,
+          구분: g === '미분류' ? '' : g, 마커: mk, checked: true,
+          지점of: companyName(raw)      // 미리보기에서 "○○ 지점" 으로 표시
+        });
         continue;
       }
       cands.push({ 소속원문: raw, 업체명: companyName(raw), 구분: g === '미분류' ? '' : g, 마커: mk, checked: true });
@@ -1235,7 +1253,8 @@
     $('#upNewWrap').style.display = '';
     $('#upTbody').innerHTML = cands.map(function (c, i) {
       return '<tr><td><input type="checkbox" class="up-chk" data-i="' + i + '"' + (c.checked ? ' checked' : '') + '></td>' +
-        '<td>' + esc(c.소속원문) + '</td><td>' + esc(c.업체명) + '</td>' +
+        '<td>' + esc(c.소속원문) + '</td><td>' + esc(c.업체명) +
+        (c.지점of ? ' <span class="chip inc">' + esc(c.지점of) + ' 지점</span>' : '') + '</td>' +
         '<td>' + (c.구분 ? '<span class="chip g-' + esc(c.구분) + '">' + esc(c.구분) + '</span>' : '<span class="yn blank">미분류</span>') +
         (c.마커 ? ' <span class="chip m-' + esc(c.마커) + '">' + esc(c.마커) + '</span>' : '') + '</td></tr>';
     }).join('');
