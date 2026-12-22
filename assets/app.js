@@ -812,6 +812,82 @@
     }).catch(function (e) { toast('삭제 실패: ' + e.message, 'err'); }).then(function () { setBusy(false); });
   }
 
+  /* ============ 엑셀 다운로드 ============ */
+  // 화면 표의 컬럼을 따르되, '업체 / 소속(원문)' 한 칸은 두 칸으로 나눠 내보낸다.
+  var EXPORT_COLS = {
+    base:     ['업체명', '소속원문', '기호', '업체구분', '상태', '전달마커', '웹접수', '웹회신',
+               '소통채널', '대표자', '연락처', '계정수', '비고'],
+    invoice:  ['기호', '업체명', '소속원문', '업체구분', '법인', '계산서형태', '수신방법',
+               '사업자등록증', '계산서비고'],
+    contract: ['업체명', '소속원문', '업체구분', '계약상태', '대표자', '연락처', '계약서발송',
+               '위탁판매', '개인정보', '보증보험', '계약비고']
+  };
+  // 두 번째 시트 — 탭과 상관없이 가진 정보 전부
+  var EXPORT_ALL = ['id', '업체명', '소속원문', '기호', '업체구분', '인센티브', '전달마커', '상태',
+    '소통채널', '웹접수', '웹회신', '대표자', '연락처', '계정수', '비고',
+    '법인', '계산서형태', '수신방법', '사업자등록증', '계산서비고',
+    '계약상태', '위탁판매', '개인정보', '보증보험', '계약제외', '계약비고', '계약서발송',
+    '출처', '등록일', '최근개통일', '수정일시'];
+  var VIEW_NAME = { base: '기본정보', invoice: '계산서', contract: '계약서', log: '변경로그' };
+
+  function cellValue(c, k) {
+    if (k === '계약상태') return conState(c);
+    var v = c[k];
+    if (v === undefined || v === null) return '';
+    if (k === '계정수') { var n = Number(v); return isFinite(n) && String(v).trim() !== '' ? n : ''; }
+    return String(v);
+  }
+  function makeSheet(rows, cols, pick) {
+    var aoa = [cols].concat(rows.map(function (r) {
+      return cols.map(function (k) { return pick ? pick(r, k) : cellValue(r, k); });
+    }));
+    var ws = XLSX.utils.aoa_to_sheet(aoa);
+    // 열 너비 — 내용 길이에 맞춰 대충 잡아준다 (한글은 넓게)
+    ws['!cols'] = cols.map(function (k, i) {
+      var w = k.length * 2;
+      for (var r = 1; r < aoa.length && r < 400; r++) {
+        var t = String(aoa[r][i] == null ? '' : aoa[r][i]);
+        var len = t.length + (t.match(/[가-힣]/g) || []).length;   // 한글 1자는 2칸으로
+        if (len > w) w = len;
+      }
+      return { wch: Math.min(Math.max(w + 2, 6), 45) };
+    });
+    // 틀고정은 SheetJS 무료판이 지원하지 않아 넣지 않는다 (넣어도 파일에 안 들어감)
+    return ws;
+  }
+  function 오늘파일명() { return todayKST().replace(/-/g, ''); }
+
+  function exportExcel() {
+    if (typeof XLSX === 'undefined') { toast('엑셀 모듈을 불러오지 못했습니다. 새로고침 후 다시 시도하세요', 'err'); return; }
+    var wb = XLSX.utils.book_new();
+    var 이름 = VIEW_NAME[VIEW] || '목록';
+
+    if (VIEW === 'log') {
+      var q = $('#logSearch').value.trim().toLowerCase();
+      var ls = LOGS.filter(function (l) {
+        if (!q) return true;
+        return (l.이름 + ' ' + l.아이디 + ' ' + l.작업 + ' ' + l.대상 + ' ' + l.상세).toLowerCase().indexOf(q) >= 0;
+      });
+      if (!ls.length) { toast('내려받을 기록이 없습니다', 'err'); return; }
+      var 로그컬럼 = ['일시', '아이디', '이름', '작업', '대상', '상세'];
+      XLSX.utils.book_append_sheet(wb, makeSheet(ls, 로그컬럼, function (l, k) {
+        return l[k] == null ? '' : String(l[k]);
+      }), '변경로그');
+      XLSX.writeFile(wb, '협력점_변경로그_' + 오늘파일명() + '.xlsx');
+      toast(ls.length + '건을 내려받았습니다', 'ok');
+      return;
+    }
+
+    var rows = STATE.view;
+    if (!rows.length) { toast('내려받을 업체가 없습니다', 'err'); return; }
+    // 시트1: 지금 화면에 보이는 그대로 (필터·정렬 반영)
+    XLSX.utils.book_append_sheet(wb, makeSheet(rows, EXPORT_COLS[VIEW] || EXPORT_COLS.base), 이름);
+    // 시트2: 같은 업체들의 전체 항목
+    XLSX.utils.book_append_sheet(wb, makeSheet(rows, EXPORT_ALL), '전체정보');
+    XLSX.writeFile(wb, '협력점_' + 이름 + '_' + 오늘파일명() + '.xlsx');
+    toast(rows.length + '개 업체를 내려받았습니다', 'ok');
+  }
+
   /* ============ 변경로그 (이번 주만) ============ */
   var LOGS = [];
   function loadLogs() {
@@ -1431,6 +1507,7 @@
     document.querySelector('.toolbar').style.display = special ? 'none' : '';
     $('#mainTableWrap').style.display = special ? 'none' : '';
     $('#settleWrap').style.display = settle ? '' : 'none';
+    $('#xlsxBtn').style.display = (LIVE && !settle) ? '' : 'none';   // 정산변환 탭은 자체 출력이 있어 제외
     $('#logWrap').style.display = isLog ? '' : 'none';
     if (settle) {
       var f = $('#settleFrame');
@@ -1536,6 +1613,7 @@
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
 
     // 인증 이벤트
+    $('#xlsxBtn').addEventListener('click', exportExcel);
     $('#au_submit').addEventListener('click', doAuth);
     $('#nwLogin').addEventListener('click', function () {
       var b = $('#nwLogin');
