@@ -426,7 +426,10 @@
 
   // 현재 탭에서 "대상이 되는" 업체 집합 (계산서·계약 탭은 휴면 제외)
   function baseRows() {
-    if (VIEW === 'invoice' || VIEW === 'contract') {
+    // 계약 탭만 휴면을 뺀다 — 거래가 없는 곳에 계약서 독촉을 할 일은 없으므로.
+    // 계산서 탭은 휴면도 포함한다. 계산서 발행 방식은 거래가 멈춰도 남겨둬야 할 정보이고,
+    // 목록에 아예 안 보이면 "등록이 안 된 줄" 알게 된다 (현장 요청으로 변경).
+    if (VIEW === 'contract') {
       return STATE.all.filter(function (c) { return !isDormant(c); });
     }
     return STATE.all;
@@ -463,7 +466,8 @@
         statCard('inv1', 'inv:정발행', s.정발행, '정발행'),
         statCard('inv2', 'inv:역발행', s.역발행, '역발행'),
         statCard('inv3', 'inv:원천세', s.원천세, '원천세'),
-        statCard('hold', 'inv:__other', noInv, '계산서정보 없음/기타')
+        statCard('hold', 'inv:__other', noInv, '계산서정보 없음/기타'),
+        statCard('hold', 'dormant', s.휴면, '휴면(미거래)')
       ];
     } else if (VIEW === 'contract') {
       var cs = { 완료: 0, 진행중: 0, 미진행: 0, 만료: 0, 제외: 0, 정보없음: 0, 확인필요: 0, 발송대기: 0 };
@@ -511,9 +515,9 @@
   function applyFilter() {
     var f = STATE.filter, q = f.q.trim().toLowerCase();
     STATE.view = STATE.all.filter(function (c) {
-      // 휴면(미거래)은 계산서·계약 화면에서 평소엔 숨긴다.
-      // 다만 "검색 중"에는 보여준다 — 찾는 업체가 휴면이라 안 나오면 없는 줄 알게 되므로.
-      if ((VIEW === 'invoice' || VIEW === 'contract') && isDormant(c) && !q) return false;
+      // 휴면(미거래)은 계약 탭에서만 평소에 숨긴다 (계산서 탭은 그대로 보여준다).
+      // 계약 탭에서도 "검색 중"에는 보여준다 — 찾는 업체가 안 나오면 없는 줄 알게 되므로.
+      if (VIEW === 'contract' && isDormant(c) && !q) return false;
       if (f.dormant === 'only' && !isDormant(c)) return false;
       if (f.dormant === 'exclude' && isDormant(c)) return false;
       if (f.gubun && c.업체구분 !== f.gubun) return false;
