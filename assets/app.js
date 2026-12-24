@@ -475,7 +475,7 @@
       cards = [
         statCard('', 'total', s.total, '전체 업체'),
         statCard('warn', 'con:확인필요', cs.확인필요, '⚠️ 확인필요(이번주 개통·미발송)'),
-        statCard('partner', 'con:완료', cs.완료, '계약완료'),
+        statCard('good', 'con:완료', cs.완료, '계약완료'),
         statCard('own', 'con:진행중', cs.진행중, '진행중'),
         statCard('own', 'con:발송대기', cs.발송대기, '발송함(서명대기)'),
         statCard('sales', 'con:미진행', cs.미진행, '미진행'),
